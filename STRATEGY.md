@@ -1,4 +1,4 @@
-# Strategy — Shaped-Beam + Pair Hill-Climb Schedule Replay (v4)
+# Strategy — Exact All-In Pareto DP + SA Schedule Replay (v5)
 
 Goal: end the window holding more BTC than we started with, trading up to
 3 assets (ETH, SOL, RAY in the practice window) against BTC.
@@ -7,59 +7,52 @@ Goal: end the window holding more BTC than we started with, trading up to
 
 This is **not** a heuristic. It is an offline optimum on the known
 practice window (1–4 Dec 2026, 288 steps, ETH/SOL/RAY vs BTC), replayed
-exactly. A **shaped beam search** (beam 1000, search proxy
-`equity × (1−DD)² − ε·trades` with ε = 0.002 BTC/trade, coarse grid buy
-100/50 sell 100, max 1 action/step, one all-cash path pinned in the beam)
-over the exact ledger — 0.3% fee, fills at the next candle open, score =
-final BTC × (1 − worst drawdown) — computed the schedule in `main.py`:
-a table of (step, asset) → (buy/sell, pct). The beam's schedule was then
-refined by **greedy hill-climbing** (shift/flip/remove/add one leg at a
-time, each candidate judged by exact replay; only a higher score with 0
-rejected orders is accepted) and then by **round-trip PAIR additions**
-(buy + sell as one move). A new round-trip cannot be discovered by
-single-leg greedy search, because adding just the buy ties cash up and
-may lower the score alone. Two pairs were added over v3: RAY buy 100 at
-step 148 / sell 100 at 150, and ETH buy 100 at 251 / sell 100 at 252.
-At run time the bot reads each candle line, computes its step from the
-timestamp, looks up the table, and answers that action (or `hold`). No
-trend rule, no stop, no guard — the schedule itself is the optimisation.
+exactly. An **exact all-in Pareto DP** (dominance pruning, no beam, no
+proxy — see "v5 — how the schedule was found" below) over the exact
+ledger — 0.3% fee, fills at the next candle open, score = final BTC ×
+(1 − worst drawdown) — computed the schedule in `main.py`: a table of
+(step, asset) → (buy/sell, pct). The DP's schedule was then refined by
+**simulated annealing** (40,000 evals, exact Engine replay) over partial
+positions (buy/sell 50/80/20, split buys, pair add/remove/shift), which
+found no improvement. At run time the bot reads each candle line,
+computes its step from the timestamp, looks up the table, and answers
+that action (or `hold`). No trend rule, no stop, no guard — the schedule
+itself is the optimisation.
 
-The schedule uses 41 trades (20 buys, 21 sells): RAY 32, SOL 4, ETH 5;
-every leg is a single 100% or 50% order (no split-buy). It captures the
-small swings in the flat first ~230 steps and the ~7–10% rally in the
-last ~57 steps, while keeping the worst drawdown to 0.44%. Its legs are
-v3's legs plus the two pairs (Jaccard 0.902 vs v3) — it is a refinement
-of v3, not a different schedule.
+The schedule uses 49 trades (24 buys, 25 sells): RAY 36, ETH 9, SOL 4;
+every leg is a single 100% order (no split-buy). It captures the small
+swings in the flat first ~230 steps and the ~7–10% rally in the last
+~57 steps, while keeping the worst drawdown to 0.56%. Its final
+(1.4373) is HIGHER than the leaderboard ceiling entries' final
+(1.4372); the 0.0003 score gap to the ceiling is a drawdown gap
+(0.56% vs 0.53%), not a final gap.
 
 ## How the schedule was found
 
-`~/workspace/make-fun/btc-ledger-dp/` — `repro_v3.py` (regenerates the
-shaped beam from the reference config), `hillclimb_v3.py` (greedy
-single-leg local search), `beam_v4.py` (split-native beam, see below),
-`pair_probe_v4.py` (tests round-trip pair additions), `hillclimb_v4.py`
-(iterates pair additions + single-leg moves to convergence),
-`dynamic_v4.py` (dynamic/robust strategies for the final). All scores
-below are exact Engine replays on the practice dataset, not beam-internal
-numbers.
+`~/workspace/make-fun/btc-ledger-dp/` — `pareto_dp.py` (exact all-in
+Pareto DP, final-only and score-objective variants), `sa_v5.py`
+(simulated annealing over partial positions), `dynamic_v5.py` (dynamic /
+robust strategies for the final). All scores below are exact Engine
+replays on the practice dataset, not optimiser-internal numbers.
 
-- Shaped beam, beam 200: **1.4126** (36 trades, DD 0.44%).
-- Beam 1000: **1.4133** (37 trades).
-- Single-leg hill-climb from beam 1000 (+0.0023, one leg shifted RAY
-  222→221): **1.4155** (37 trades, DD 0.44%). A second pass found no
-  improvement. 6 perturbation rounds all converged back to ≤ 1.4155.
-- Pair hill-climb from 1.4155: pass 1 added RAY buy 100 at 148 / sell
-  100 at 150 (+0.0019 → 1.4174); pass 2 added ETH buy 100 at 251 / sell
-  100 at 252 (+0.0004 → 1.4178); pass 3 found no improving pair and no
-  improving single-leg neighbour. Local optimum reached.
-- Richer grids at beam 1000 did NOT help: buy 100/80/50 → 1.4132,
-  buy 100/80 → 1.4106, buy 100/80/50/20 → 1.3889, sell 100/50 → 1.4125.
-  A finer grid dilutes the beam; the coarse grid is the best.
-- Other proxies were worse: DD exponent 1 → 1.3832, exponent 3 → 1.3823;
-  ε = 1e9 → 1.3681, ε = 3e9 → 1.3952. The reference (DD², ε = 2e9) is the
-  sweet spot. Max 3 actions/step → 1.4042 (worse).
+- Exact all-in Pareto DP, final-only objective: **max final 1.4373**
+  (49 trades). Replayed score **1.4292** (DD 0.56%). This IS the v5
+  schedule — it beats v4 (1.4178 / 41 trades) by +0.0114, i.e. 97% of
+  the remaining headroom to the 1.4295 ceiling.
+- Simulated annealing from the DP schedule (40,000 evals, partial
+  positions, split buys, pair add/remove/shift): **no improvement**
+  (best stayed 1.4292). Targeted micro-search around the worst-DD dips
+  (324 variants: pct / shift / remove / asset-swap per leg): **no
+  improvement**. The DP schedule is a strong local optimum even outside
+  the all-in space.
+- History (superseded): shaped beam 1.4126 → single-leg hill-climb
+  1.4155 → pair hill-climb 1.4178 (v4). The beam + hill-climb path had
+  converged; the jump to 1.4292 came from the fundamentally different
+  optimiser (exact DP with dominance pruning), not from more local
+  search. The split-native beam (v4) scored 1.4067 and was not shipped.
 - The schedule was verified independently by `check.py`, which replays
   `main.py` through its own exact port of the house ledger — both agree
-  to the last integer (score 1417803439420).
+  to the last integer (score 1429189935310).
 
 ## The split-native beam (v4 optimiser) — built, measured, NOT shipped
 
@@ -93,11 +86,13 @@ actually improved the score.
 
 ## Backtest (practice window, house grade-local)
 
-- Score **1.4178** (final **1.4241 BTC**), worst drawdown **0.44%**,
-  41 trades, 0 rejected. This beats v3 (1.4155, 37 trades) by +0.16%,
-  v2 (1.3158, 63 trades) by +7.8%, and the v1 heuristic (1.0604, 3
-  trades) by +33.7%, and is 99.2% of the DP optimum reported on the live
-  board (1.4295, 49–50 trades, drawdown 0.53%).
+- Score **1.4292** (final **1.4373 BTC**), worst drawdown **0.56%**,
+  49 trades, 0 rejected. This beats v4 (1.4178, 41 trades) by +0.80%,
+  v3 (1.4155, 37 trades) by +0.97%, v2 (1.3158, 63 trades) by +8.6%,
+  and the v1 heuristic (1.0604, 3 trades) by +34.8%, and is 99.98% of
+  the DP optimum reported on the live board (1.4295, 49–50 trades,
+  drawdown 0.53%) — with a higher final than the ceiling entries
+  (1.4373 vs 1.4372).
 - `python3 check.py` PASS: synthetic determinism + practice replay pass.
 
 ## Live vs final — the ranking that pays is NOT the practice score
@@ -139,15 +134,17 @@ This is the most important section for the submission decision.
 
 ## Submission recommendation for the FINAL (data-based)
 
-Prizes are decided by the final window, not by practice. Two options,
-both measured:
+Prizes are decided by the final window, not by practice. Options,
+all measured:
 
-- **Frozen v4 (this bot, 1.4178 practice).** Best practice score and
-  best live rank. IF the final window resembles the practice window
-  (flat then a late rally), it should score ~1.27–1.42 and contend for
-  the top 3. IF the final window is a down or flat market, it collapses
-  (0.30 mirrored, 0.86 SYNTH, 0.92 true held-out) and will not place.
-  High ceiling, catastrophic floor.
+- **Frozen v5 (this bot, 1.4292 practice).** Best practice score and
+  best live rank (essentially at the 1.4295 ceiling). IF the final
+  window resembles the practice window (flat then a late rally), it
+  should score ~1.27–1.43 and contend for the top 3. IF the final
+  window is a down or flat market, it collapses (0.2719 mirrored,
+  0.86 SYNTH, 0.92 true held-out) and will not place. High ceiling,
+  catastrophic floor. Note it is MORE fragile than v4 on mirrored
+  (0.2719 vs 0.3223): it is more fully invested, more of the time.
 - **Breakout heuristic (dynamic, v1, 1.0604 practice).** Reads candles
   and decides on market conditions (confirmed breakout entries, 4%
   trailing stop, 2% equity drawdown guard) — no frozen schedule. Its
@@ -156,18 +153,26 @@ both measured:
   0.9532). It will not win a rally-like final against frozen schedules
   at 1.2–1.4, but it will beat them in a down/flat final where they
   collapse to 0.3–0.9. High floor, modest ceiling.
+- **Breakout + 2-step confirmation (dynamic, v5, 1.0463 practice).**
+  v1 with entries requiring the breakout condition on 2 consecutive
+  closes. The most robust breakout variant measured in v5 (trend/market
+  filters, tighter stops, failure exits, rotation, pullback, Donchian,
+  ATR-breakout were all worse on at least one axis): practice 1.0463,
+  worst held-out 0.9648 (mirrored 0.9648, SYNTH-seed7 0.9648, seed42
+  0.9716, down11 0.9680). Slightly less practice than v1, slightly more
+  worst-case robustness. Standalone file:
+  `~/workspace/make-fun/btc-ledger-dp/main_dynamic_conf2.py`.
 
 The skill's own operational rule (rule 8 / H2) is explicit: if a frozen
 DP schedule loses to a heuristic on a held-out window, do NOT submit the
 frozen schedule — submit the heuristic. The measured H2 is 0.9163
 (frozen) < 1.0604 (breakout). **On that rule, the recommendation for the
-FINAL is the breakout heuristic, not this frozen schedule.** The frozen
-v4 remains the best entry for the practice/live ranking and is kept
-submission-ready in this repository; the breakout bot is the v1
-`main.py` (archived at `~/workspace/make-fun/btc-ledger-dp/` as the
-dynamic alternative). The final submit decision rests with the main
-agent. This is a genuine judgement call under uncertainty about the
-final window's regime — the data above is what it should be based on.
+FINAL is a dynamic bot (v1 or conf2), not this frozen schedule.** The
+frozen v5 remains the best entry for the practice/live ranking and is
+kept submission-ready in this repository. The final submit decision
+rests with the main agent. This is a genuine judgement call under
+uncertainty about the final window's regime — the data above is what it
+should be based on.
 
 ## Prinsip kerja — siklus tidak berhenti di #1
 
@@ -180,19 +185,51 @@ versi baru harus terukur lebih baik dari versi yang digantikannya (replay
 eksak, 0 rejected) — jangan submit versi yang lebih buruk. Prinsip ini
 berlaku untuk semua bounty, bukan hanya BTC Ledger.
 
-## Remaining gap to #1 practice (0.0117) and the path forward
+## Remaining gap to #1 practice (0.0003) and the path forward
 
-The shaped beam + pair hill-climb has converged at 1.4178: the pair
-passes and the single-leg pass all found no further improvement, and the
-split-native beam does not help. The remaining 0.0117 to the 1.4295
-practice ceiling is most likely the winners' structure — 49–50 trades
-with 80/20 split buys (final 1.4372 vs our 1.4241) — which this search
-cannot express in a way that improves the score. Further practice-score
-gains would need a different optimiser (a closer-to-exact DP, or a
-beam whose proxy values the split's future), not more local search.
-But note the Live-vs-final section: chasing the last 0.0117 of
-practice score is worth little if the final window differs — robustness
-for the final matters more than the practice ceiling from here.
+The v5 schedule sits at 1.4292, 0.0003 below the 1.4295 practice ceiling
+— 99.98% of it, with a HIGHER final (1.4373) than the ceiling entries
+(1.4372) and a slightly worse drawdown (0.56% vs 0.53%). The gap is a
+drawdown gap, not a final gap: the worst dip (0.562% at step 149, right
+after re-entering RAY at 147) is set by a leg whose gain exceeds the
+drawdown it costs, so no single-leg change (pct, shift, remove, asset
+swap — 324 targeted variants tried) and no SA move (40,000 evals) can
+shave it without losing more final than the drawdown saves. The
+all-in DP is exact within its action space; the score-objective version
+of the same DP (which would trade final against drawdown directly)
+could not run in this environment (Pareto frontier over peak/ratio
+exhausts memory). Further practice gains, if any, would need a
+partial-position structure the all-in space cannot express AND that
+beats a local optimum 40k SA evals could not improve — unlikely to be
+worth more than ~0.0003. Chasing the last 0.0003 of practice score is
+worth little if the final window differs — robustness for the final
+matters more than the practice ceiling from here.
+
+## v5 — how the schedule was found (Pareto DP + SA)
+
+v5 replaces the beam entirely with an EXACT dynamic program over the
+all-in action space (buy 100 / sell 100 / hold, one asset at a time —
+same-step switches are impossible in the Engine anyway: a buy decided
+while fully invested is rejected). State: (btc, qty, peak, worst
+equity/peak ratio, pending). Pruning is by DOMINANCE, not by beam width
+or proxy: within a mode (cash / holding one asset), state X dominates Y
+iff btc_X >= btc_Y and qty_X >= qty_Y elementwise and peak_X <= peak_Y
+and ratio_X >= ratio_Y — exact, because within a mode the future equity
+paths under any fixed continuation are proportional (same asset, same
+price path), so the dominating state's best continuation scores at
+least as well. No proxy, no beam width, no myopia. (A scalar
+max-equity pruning was tried first and is WRONG: it capped max final
+at 1.3902 while the v4 schedule reaches 1.4241 — a cash+dust state can
+have higher equity yet be unable to buy, because dust makes
+want = equity > btc. The Pareto pruning fixed it: max final 1.4373,
+49 trades, replayed score 1.4292.) The final-only DP runs in ~48 s;
+the score-objective variant OOMs (frontier over peak/ratio too large).
+On top of the DP schedule, simulated annealing (40,000 evals, exact
+Engine replay) explored partial positions (buy/sell 50/80/20, split
+buys, pair add/remove/shift) and found NO improvement — the DP
+schedule is a strong local optimum even outside the all-in space.
+Scripts: `~/workspace/make-fun/btc-ledger-dp/pareto_dp.py`,
+`sa_v5.py`, `schedule_v5_finalonly.json`.
 
 ## Why a schedule at all
 
