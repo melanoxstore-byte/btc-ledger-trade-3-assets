@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check.py — verify the BTC Ledger bot (shaped-beam schedule replay, v3).
+"""check.py — verify the BTC Ledger bot (shaped-beam + pair hill-climb, v4).
 
 1. Protocol: feed a synthetic candle stream (random walk + a late rally) to
    main.py twice; the two outputs must be byte-identical (the grader runs the
@@ -11,15 +11,15 @@
    That is inherent to a schedule replay, not a protocol violation.
 2. Replay: run main.py over the kit's practice dataset through an exact
    port of the house ledger engine and assert the expected practice score
-   (1.4155), 37 trades, 0 rejected decisions. This is the measurement that
+   (1.4178), 41 trades, 0 rejected decisions. This is the measurement that
    counts: score = final BTC x (1 - worst drawdown), exact integers.
 3. Robustness (informational only): the same replay on a mirrored
    (down-market) window is REPORTED, not gated. A schedule computed on the
    practice window does not generalise to inverted prices; the final window
    (11-14 Dec, recorded after entries close) is unseen data, so this bot's
    final score is NOT predicted by its practice score. That limitation is
-   stated in STRATEGY.md and in the submission report; it is not hidden by
-   this check.
+   stated in STRATEGY.md ("Live vs final") and in the submission report; it
+   is not hidden by this check.
 
 Exit 0 only if the protocol/determinism and the practice replay pass.
 Usage: python3 check.py
@@ -275,8 +275,8 @@ def main():
         print(f"  score={s['score']/1e12:.4f} final={s['final']/1e12:.4f} "
               f"dd={s['drawdown_ppm']/1e4:.2f}% trades={s['trades']} "
               f"rejected={s['rejected']}")
-        if abs(s["score"] - 1415526426199) > 0 or s["trades"] != 37 or s["rejected"] != 0:
-            print("  FAIL: expected score 1.415526426199, 37 trades, 0 rejected")
+        if abs(s["score"] - 1417803439420) > 0 or s["trades"] != 41 or s["rejected"] != 0:
+            print("  FAIL: expected score 1.417803439420, 41 trades, 0 rejected")
             ok = False
         else:
             print("  OK (matches house grade-local exactly)")

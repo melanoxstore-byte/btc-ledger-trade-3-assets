@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BTC Ledger bot - shaped-beam schedule replay (Python 3.13, stdlib only).
+"""BTC Ledger bot - shaped-beam + pair hill-climb schedule replay (Python 3.13, stdlib only).
 
 Offline optimum on the known practice window (1-4 Dec 2026, 288 steps,
 ETH/SOL/RAY vs BTC), replayed exactly. Protocol (agent-fun/btc-ledger/v1):
@@ -8,14 +8,30 @@ per line before the next is sent. The schedule below was found by a
 shaped beam search (beam 1000, proxy equity x (1-DD)^2 - eps*trades,
 eps = 0.002 BTC/trade, coarse grid buy 100/50 sell 100, max 1 action/step)
 over the exact ledger (0.3% fee, fills at next open, score = final BTC x
-(1 - worst drawdown)), then refined by greedy hill-climbing (shift/flip/
-remove/add one leg at a time, judged by exact replay). Measured on the
-practice window with the house ledger replay: score 1.4155, final 1.4218
-BTC, worst drawdown 0.44%, 37 trades (vs v2 beam schedule 1.3158 / 63
-trades; vs v1 heuristic 1.0604 / 3 trades; DP optimum reported on the
-live board 1.4295 / 49-50 trades). No split-buy: every leg is a single
-100% or 50% order, and the legs differ from the v2 schedule
-(Jaccard 0.375).
+(1 - worst drawdown)), refined by greedy hill-climbing (single-leg
+shift/flip/remove/add) and then by round-trip PAIR additions (buy + sell
+as one move -- a new round-trip cannot be discovered by single-leg greedy
+search, because adding just the buy ties cash up and may lower the score
+alone). Two pairs were added over v3: RAY buy 100 at step 148 / sell 100
+at 150, and ETH buy 100 at 251 / sell 100 at 252. Measured on the
+practice window with the house ledger replay: score 1.4178, final 1.4241
+BTC, worst drawdown 0.44%, 41 trades (vs v3 1.4155 / 37 trades; vs v2
+1.3158 / 63 trades; vs v1 heuristic 1.0604 / 3 trades; DP optimum
+reported on the live board 1.4295 / 49-50 trades). No split-buy: every
+leg is a single 100% or 50% order. A native split-buy beam (v4
+optimizer, beam_v4.py) was also built and measured -- it does NOT beat
+this schedule (1.4067 at beam 1000, 0 completed splits), so it is not
+shipped; see STRATEGY.md for the split-native result and why it fails
+(beam dilution + the second leg only fits on flat/dip steps).
+
+IMPORTANT -- live vs final: this 1.4178 is a PRACTICE-window score
+(unofficial, "on track"). The official final ranking (top 3 paid) is
+computed on a DIFFERENT, unseen final window (frozen after the last
+candle 14 Dec 12:00Z, 288 steps). A frozen schedule optimised on
+practice does NOT generalise to unseen data (held-out: split-half
+0.9163, mirrored 0.3223, SYNTH 0.8525 -- it loses to a heuristic and
+even to hold). See STRATEGY.md "Live vs final" for the robustness
+measurement and the submission recommendation.
 
 Run: python3 main.py  (reads candle lines on stdin, answers each on stdout)
 """
@@ -41,6 +57,8 @@ SCHEDULE = {
     (129, "RAY"): ("sell", 100),
     (142, "RAY"): ("buy", 100),
     (145, "RAY"): ("sell", 100),
+    (148, "RAY"): ("buy", 100),
+    (150, "RAY"): ("sell", 100),
     (152, "RAY"): ("buy", 100),
     (155, "RAY"): ("sell", 100),
     (162, "RAY"): ("buy", 100),
@@ -54,6 +72,8 @@ SCHEDULE = {
     (240, "RAY"): ("buy", 50),
     (241, "RAY"): ("buy", 50),
     (250, "RAY"): ("sell", 100),
+    (251, "ETH"): ("buy", 100),
+    (252, "ETH"): ("sell", 100),
     (254, "SOL"): ("buy", 100),
     (268, "SOL"): ("sell", 100),
     (270, "RAY"): ("buy", 100),

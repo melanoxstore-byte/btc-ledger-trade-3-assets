@@ -23,13 +23,18 @@ search (beam 1000, proxy `equity × (1−DD)² − ε·trades`, ε = 0.002
 BTC/trade, coarse grid buy 100/50 sell 100) over the exact ledger (0.3%
 fee, fills at the next candle open, score = final BTC × (1 − worst
 drawdown)) computed a schedule of (step, asset) → (buy/sell, pct), refined
-by greedy hill-climbing, and `main.py` replays that schedule exactly. No
-trend rule, no stop, no guard — the schedule itself is the optimisation.
+by greedy hill-climbing (single-leg shift/flip/remove/add) and then by
+round-trip PAIR additions (buy + sell as one move — a new round-trip
+cannot be discovered by single-leg greedy search, because adding just the
+buy ties cash up and may lower the score alone). Two pairs were added
+over v3: RAY buy 100 at step 148 / sell 100 at 150, and ETH buy 100 at
+251 / sell 100 at 252. `main.py` replays that schedule exactly. No trend
+rule, no stop, no guard — the schedule itself is the optimisation.
 
-The schedule makes 37 trades (18 buys, 19 sells): RAY 30, SOL 4, ETH 3;
-every leg is a single 100% order (no split-buy). It captures the small
-swings in the flat first ~230 steps and the ~7–10% rally in the last ~57
-steps, while keeping the worst drawdown to 0.44%.
+The schedule makes 41 trades (20 buys, 21 sells): RAY 32, SOL 4, ETH 5;
+every leg is a single 100% or 50% order (no split-buy). It captures the
+small swings in the flat first ~230 steps and the ~7–10% rally in the last
+~57 steps, while keeping the worst drawdown to 0.44%.
 
 ## Results (house replay, practice window 1–4 Dec 2026)
 
@@ -39,17 +44,22 @@ steps, while keeping the worst drawdown to 0.44%.
 | House momentum baseline | 0.6209 | 0.7880 | 21.20% | 440 |
 | v1 heuristic (confirmed-breakout trend rider) | 1.0604 | 1.0815 | 1.95% | 3 |
 | v2 beam schedule (resubmission) | 1.3158 | 1.3272 | 0.86% | 63 |
-| **This bot (shaped beam + hill-climb)** | **1.4155** | **1.4218** | **0.44%** | **37** |
+| v3 shaped beam + single-leg hill-climb | 1.4155 | 1.4218 | 0.44% | 37 |
+| **This bot (v4: shaped beam + pair hill-climb)** | **1.4178** | **1.4241** | **0.44%** | **41** |
 | DP optimum reported on the live board | 1.4295 | 1.4372 | 0.53% | 49–50 |
 
 Verified with the house `grade-local` (same score to the pBTC) by
 `check.py`. This is a **practice-window** score, measured on the real kit
-dataset with the exact house engine. The final window (11–14 Dec) is
-recorded after entries close, so its candles are unseen; a schedule
-computed on the practice window does not generalise to it (on a synthetic
-random-walk stream this bot scores 0.8275, on the mirrored practice window
-0.3210 — both reported by `check.py`, not hidden). See STRATEGY.md for the
-full honest account.
+dataset with the exact house engine. **Live vs final:** the live practice
+ranking is unofficial ("on track"); the official final ranking (top 3
+paid) is computed on a DIFFERENT, unseen final window (frozen after the
+last candle 14 Dec 12:00Z, 288 steps). A schedule computed on the practice
+window does not generalise to it (on a synthetic random-walk stream this
+bot scores 0.7937, on the mirrored practice window 0.3049 — both reported
+by `check.py`, not hidden; a held-out test shows a frozen DP schedule
+loses to a heuristic on unseen data, 0.9163 vs 1.0604). See STRATEGY.md
+for the full honest account, the robustness measurement, and the
+submission recommendation for the final.
 
 ## Run it
 
