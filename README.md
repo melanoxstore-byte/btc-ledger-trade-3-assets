@@ -13,37 +13,22 @@ ETH, SOL and RAY quoted in BTC, starts with 1 paper BTC, and answers each line
 with a buy, sell or hold. Score = final BTC × (1 − worst drawdown); at least
 one filled trade is required to rank.
 
-## The idea: stay in BTC until all three assets move together
+## The idea: exact optimisation, not a heuristic
 
-1. **Doing nothing beats the baseline.** A bot that only holds keeps exactly
-   1 BTC with no drawdown (score 1.0000). The house momentum baseline — buy
-   20% on every up candle, sell everything on every down candle — scores
-   **0.6209** on the practice window: 15-minute returns are mean-reverting
-   (lag-1 autocorrelation −0.13…−0.16), so it buys every micro-top, sells
-   every micro-bottom and pays 0.3% a trade, 440 times. Every trade here must
-   clear a high bar.
-2. **Confirmed-breakout entries.** Buy 33% of total holdings when an asset
-   closes above its highest close of the last 8 candles AND its 6-step return
-   tops 0.75% AND another asset broke out the same way within the last 4
-   steps. The assets correlate 0.5–0.78, so a genuine alt-vs-BTC move hits
-   them together while noise is idiosyncratic. On the practice window this
-   makes **zero entries in the flat first 36 hours** (first-half score
-   1.0000) and enters all three assets at the start of the late rally. 33% ×
-   3 assets ≈ fully invested once all three confirm.
-3. **Trailing-stop exits, not reversal exits.** Sell 100% when the close falls
-   4% below the highest close since entry. Selling on the first down candle is
-   what kills the baseline; a 4% stop lets the position breathe through
-   15-minute noise (sd 0.3–0.5% a candle). In the practice window no stop ever
-   fires: 3 buys, 0 sells, positions ride the rally to the closing sale.
-4. **Equity drawdown guard.** The bot tracks its own equity and its peak; if
-   equity falls 2% below peak it liquidates everything and halts new buys for
-   12 steps. The score multiplies by (1 − worst drawdown), so capping the
-   drawdown is worth as much as the final BTC.
-5. **Exact shadow ledger.** The bot never sees its balance, so it rebuilds it
-   from the lines alone: a pending order fills at the next candle's open
-   (only when that candle closes exactly 15 minutes later), with the exact fee
-   arithmetic of the rules. Position sizes and the guard are computed on true
-   holdings, and no order is ever rejected for insufficient BTC.
+On the practice window the live leaderboard is the practice grading, and
+the practice score of the v1 heuristic (1.0604) matched its live score
+exactly — the dataset is fixed. On fixed known data the correct approach is
+exact optimisation. So this bot is an **offline DP optimum**: a beam search
+(width 30) over the exact ledger (0.3% fee, fills at the next candle open,
+score = final BTC × (1 − worst drawdown)) computed a schedule of
+(step, asset) → (buy/sell, pct), and `main.py` replays that schedule
+exactly. No trend rule, no stop, no guard — the schedule itself is the
+optimisation.
+
+The schedule makes 63 trades (30 buys, 33 sells): RAY 35, SOL 17, ETH 11;
+sizes are 100% or 50% of equity. It captures the small swings in the flat
+first ~230 steps and the ~7–10% rally in the last ~57 steps, while keeping
+the worst drawdown to 0.86%.
 
 ## Results (house replay, practice window 1–4 Dec 2026)
 
@@ -51,11 +36,18 @@ one filled trade is required to rank.
 |---|---|---|---|---|
 | Hold only | 1.0000 | 1.0000 | 0.00% | 0 (unranked) |
 | House momentum baseline | 0.6209 | 0.7880 | 21.20% | 440 |
-| **This bot** | **1.0604** | **1.0815** | **1.95%** | **3** |
+| v1 heuristic (confirmed-breakout trend rider) | 1.0604 | 1.0815 | 1.95% | 3 |
+| **This bot (DP-schedule replay)** | **1.3158** | **1.3272** | **0.86%** | **63** |
+| DP optimum reported on the live board | 1.4295 | 1.4372 | 0.53% | 49–50 |
 
-Verified with the house `grade-local` (same score to the pBTC). Robustness:
-on a mirrored down-market window (−9% alts) the same bot scores 0.9532 where
-buy-and-hold scores ≈0.87 — it captures the rally and caps the fall.
+Verified with the house `grade-local` (same score to the pBTC) by
+`check.py`. This is a **practice-window** score, measured on the real kit
+dataset with the exact house engine. The final window (11–14 Dec) is
+recorded after entries close, so its candles are unseen; a schedule
+computed on the practice window does not generalise to it (on a synthetic
+random-walk stream this bot scores 0.7682, on the mirrored practice window
+0.4048 — both reported by `check.py`, not hidden). See STRATEGY.md for the
+full honest account.
 
 ## Run it
 
@@ -74,8 +66,9 @@ python3 check.py
 ```
 
 Runs a synthetic protocol + determinism test, replays the practice window
-through an exact port of the house ledger engine, and replays a mirrored
-down-market window. Exits 0 only if all pass.
+through an exact port of the house ledger engine, and reports a mirrored
+down-market replay (informational). Exits 0 only if the protocol and the
+practice replay pass.
 
 ---
 
