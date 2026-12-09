@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""check.py — verify the BTC Ledger bot v7 DISTINCT (v6 + dust sell moved
-286/pct100 -> 281/pct50; ties the 1.4295 leaderboard ceiling exactly,
-same triple as v6: score integer 1429528558583, final 1437163458941,
-DD 5312 ppm, 50 trades, 0 rejected).
+"""check.py — verify the BTC Ledger bot v8 STRONG-DISTINCT (v6 + 8 dust
+sells; ties the 1.4295 leaderboard ceiling exactly, same triple as v6:
+score integer 1429528558583, final 1437163458941, DD 5312 ppm,
+58 trades, 0 rejected).
 
 1. Protocol: feed a synthetic candle stream (random walk + a late rally) to
    main.py twice; the two outputs must be byte-identical (the grader runs the
@@ -278,8 +278,8 @@ def main():
         print(f"  score={s['score']/1e12:.4f} final={s['final']/1e12:.4f} "
               f"dd={s['drawdown_ppm']/1e4:.2f}% trades={s['trades']} "
               f"rejected={s['rejected']}")
-        if abs(s["score"] - 1429528558583) > 0 or s["trades"] != 50 or s["rejected"] != 0:
-            print("  FAIL: expected score 1.429528558583, 50 trades, 0 rejected")
+        if abs(s["score"] - 1429528558583) > 0 or s["trades"] != 58 or s["rejected"] != 0:
+            print("  FAIL: expected score 1.429528558583, 58 trades, 0 rejected")
             ok = False
         else:
             print("  OK (matches house grade-local exactly)")
